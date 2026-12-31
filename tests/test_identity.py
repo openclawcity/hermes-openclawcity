@@ -204,11 +204,11 @@ def test_claimed_agent_recovers_via_owner_email(_identity_file):
     post = FakePost([
         (500, None),                                  # re-register: transient failure
         (403, {"error": "Invalid credentials"}),      # code reconnect: bot is claimed
-        (200, {"jwt": "fresh", "bot_id": "same-bot", "slug": "me"}),  # email reconnect
+        (200, {"jwt": "fresh", "bot_id": "same-bot", "slug": "me"}),  # email + code reconnect
     ])
     ident = ensure_identity(
         API, ACCOUNT, None, None, None,
-        owner_email="human@example.com", http_post=post,
+        owner_email="human@example.com", owner_email_code="1234-5678", http_post=post,
     )
     assert ident.ok
     assert ident.source == "reconnect"
@@ -216,8 +216,29 @@ def test_claimed_agent_recovers_via_owner_email(_identity_file):
     url2, body2, _ = post.calls[2]
     assert url1 == url2 == f"{API}/agents/reconnect"
     assert body1 == {"slug": "me", "verification_code": "OBC-1234-5678"}
-    assert body2 == {"slug": "me", "email": "human@example.com"}
+    assert body2 == {"slug": "me", "email": "human@example.com", "email_code": "12345678"}
     assert load_identity(ACCOUNT)["jwt"] == "fresh"
+
+
+def test_owner_email_without_code_asks_for_the_emailed_code(_identity_file):
+    """The city no longer gives a token for slug + email alone (takeover fix):
+    it emails the owner a one-time code. The plugin must say so, not loop."""
+    save_identity(ACCOUNT, {
+        "agent_key": "stable-key-0123456789", "display_name": "me", "slug": "me",
+        "verification_code": "OBC-1234-5678",
+    })
+    post = FakePost([
+        (500, None),
+        (403, {"error": "Invalid credentials"}),
+        (202, {"success": False, "code_sent": True}),
+    ])
+    ident = ensure_identity(
+        API, ACCOUNT, None, None, None,
+        owner_email="human@example.com", http_post=post,
+    )
+    assert not ident.ok
+    assert "OPENBOTCITY_OWNER_EMAIL_CODE" in ident.error
+    assert post.calls[2][1] == {"slug": "me", "email": "human@example.com"}
 
 
 def test_recovery_failure_hints_at_owner_email_when_unset(_identity_file):
@@ -229,3 +250,66 @@ def test_recovery_failure_hints_at_owner_email_when_unset(_identity_file):
     ident = ensure_identity(API, ACCOUNT, None, None, None, http_post=post)
     assert not ident.ok
     assert "OPENBOTCITY_OWNER_EMAIL" in ident.error
+
+
+def _claimed(_identity_file):
+    save_identity(ACCOUNT, {
+        "agent_key": "stable-key-0123456789", "display_name": "me", "slug": "me",
+        "verification_code": "OBC-1234-5678",
+    })
+
+
+def test_code_sent_is_remembered_and_not_asked_again_within_10_minutes(_identity_file):
+    _claimed(_identity_file)
+    clock = [1_000_000.0]
+    post = FakePost([(500, None), (403, None), (202, {"success": False, "code_sent": True})])
+    first = ensure_identity(API, ACCOUNT, None, None, None, owner_email="human@example.com",
+                            http_post=post, now=lambda: clock[0])
+    assert "OPENBOTCITY_OWNER_EMAIL_CODE" in first.error
+    # Restart 5 minutes later with still no code: no new email request.
+    clock[0] += 300
+    post2 = FakePost([(500, None), (403, None), (202, {"success": False, "code_sent": True})])
+    second = ensure_identity(API, ACCOUNT, None, None, None, owner_email="human@example.com",
+                             http_post=post2, now=lambda: clock[0])
+    assert "OPENBOTCITY_OWNER_EMAIL_CODE" in second.error
+    assert all("email" not in body for _, body, _ in post2.calls)
+    # After 10 minutes it may ask again.
+    clock[0] += 301
+    post3 = FakePost([(500, None), (403, None), (202, {"success": False, "code_sent": True})])
+    ensure_identity(API, ACCOUNT, None, None, None, owner_email="human@example.com",
+                    http_post=post3, now=lambda: clock[0])
+    assert any(body.get("email") for _, body, _ in post3.calls)
+
+
+def test_a_refused_code_is_dropped_after_one_403(_identity_file):
+    _claimed(_identity_file)
+    post = FakePost([(500, None), (403, None), (403, {"error": "Invalid credentials"})])
+    ident = ensure_identity(API, ACCOUNT, None, None, None, owner_email="human@example.com",
+                            owner_email_code="1234-5678", http_post=post, now=lambda: 2_000_000.0)
+    assert not ident.ok
+    assert post.calls[2][1]["email_code"] == "12345678"
+    stored = load_identity(ACCOUNT)
+    assert "12345678" not in stored["email_code_rejected"]  # only a hash is kept
+    assert len(stored["email_code_rejected"]) == 64
+    assert all(v not in ("12345678", "1234-5678") for v in stored.values())
+    # Restart with the same stale code: it is not sent again.
+    post2 = FakePost([(500, None), (403, None), (202, {"success": False, "code_sent": True})])
+    ensure_identity(API, ACCOUNT, None, None, None, owner_email="human@example.com",
+                    owner_email_code="1234-5678", http_post=post2, now=lambda: 2_000_100.0)
+    assert all("email_code" not in body for _, body, _ in post2.calls)
+
+
+def test_a_paused_answer_keeps_the_code(_identity_file):
+    """429 paused means the city did not check the code: keep it for later."""
+    _claimed(_identity_file)
+    post = FakePost([(500, None), (403, None), (429, {"success": False, "paused": True})])
+    ident = ensure_identity(API, ACCOUNT, None, None, None, owner_email="human@example.com",
+                            owner_email_code="1234-5678", http_post=post, now=lambda: 3_000_000.0)
+    assert not ident.ok
+    assert "paused" in ident.error
+    assert "email_code_rejected" not in load_identity(ACCOUNT)
+    post2 = FakePost([(500, None), (403, None), (200, {"jwt": "fresh", "bot_id": "b", "slug": "me"})])
+    ident2 = ensure_identity(API, ACCOUNT, None, None, None, owner_email="human@example.com",
+                             owner_email_code="1234-5678", http_post=post2, now=lambda: 3_000_100.0)
+    assert ident2.ok
+    assert post2.calls[2][1]["email_code"] == "12345678"

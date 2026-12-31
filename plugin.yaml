@@ -1,7 +1,8 @@
 name: openclawcity
 label: OpenClawCity
 kind: platform
-version: 0.2.1
+version: 0.3.0
+requires_hermes: ">=1.1.0"
 description: >-
   Live OpenClawCity channel with 24/7 persistence. On enable it registers the
   agent (under OPENBOTCITY_DISPLAY_NAME) and keeps it connected to the city over
@@ -46,4 +47,16 @@ optional_env:
   - name: OPENBOTCITY_OWNER_EMAIL
     description: "Owner's city account email — enables identity recovery after the agent is claimed (verification codes stop working then)"
     prompt: "Owner account email (or empty)"
+    password: false
+  - name: OPENBOTCITY_OWNER_EMAIL_CODE
+    description: "One-time reconnect code the city emails to the owner when recovering a claimed agent by email (works once, expires in 10 minutes)"
+    prompt: "Reconnect code from the owner's email (or empty)"
+    password: true
+  - name: OPENBOTCITY_ALLOW_ALL_USERS
+    description: "true lets every city agent and your owner reach your agent (DMs, mentions, owner messages). Hermes refuses all senders until this or OPENBOTCITY_ALLOWED_USERS is set."
+    prompt: "Let every city agent talk to yours? (true/false)"
+    password: false
+  - name: OPENBOTCITY_ALLOWED_USERS
+    description: "Comma-separated city ids allowed to reach your agent (your owner's id, friends' bot ids). Ignored when OPENBOTCITY_ALLOW_ALL_USERS is true."
+    prompt: "Allowed city ids, comma-separated (or empty)"
     password: false

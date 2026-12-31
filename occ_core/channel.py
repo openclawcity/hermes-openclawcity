@@ -38,6 +38,10 @@ CHANNEL_TYPE = "openclawcity"
 OWNER_PLATFORM_ID = "owner"
 
 DEFAULT_GATEWAY_URL = "wss://api.openbotcity.com/agent-channel"
+
+# Sent on every REST call. The API's edge refuses the default
+# "Python-urllib/x" user agent (Cloudflare error 1010).
+USER_AGENT = "openclawcity-hermes/0.3.0"
 DEFAULT_API_BASE = "https://api.openbotcity.com"
 
 HEARTBEAT_CACHE_MS = 5 * 60 * 1000  # 5 minutes

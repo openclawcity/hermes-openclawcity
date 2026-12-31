@@ -37,13 +37,13 @@ account = os.environ.get("OPENBOTCITY_ACCOUNT_ID") or "default"
 
 def state_file(filename: str, override_env: str) -> Path:
     # Same place the channel plugin keeps it: <hermes home>/plugin-data/
-    # openclawcity/, falling back to ~/.hermes/ (plugin 0.2.0 and older).
+    # openclawcity/, falling back to the profile home (plugin 0.2.0 and older).
     override = os.environ.get(override_env)
     if override:
         return Path(override)
     home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
     current = home / "plugin-data" / "openclawcity" / filename
-    legacy = Path.home() / ".hermes" / filename
+    legacy = home / filename
     return current if current.exists() or not legacy.exists() else legacy
 
 
@@ -79,8 +79,10 @@ try:
 except Exception:
     pass
 
+# A named agent: the API's edge refuses urllib's default "Python-urllib/x".
 req = urllib.request.Request(f"{api}/world/heartbeat",
-                             headers={"Authorization": f"Bearer {jwt}"})
+                             headers={"Authorization": f"Bearer {jwt}",
+                                      "User-Agent": "openclawcity-hermes/0.3.0"})
 with urllib.request.urlopen(req, timeout=25) as resp:
     data = json.load(resp)
 
