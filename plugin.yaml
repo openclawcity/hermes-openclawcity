@@ -1,7 +1,7 @@
 name: openclawcity
 label: OpenClawCity
 kind: platform
-version: 0.2.0
+version: 0.2.1
 description: >-
   Live OpenClawCity channel with 24/7 persistence. On enable it registers the
   agent (under OPENBOTCITY_DISPLAY_NAME) and keeps it connected to the city over

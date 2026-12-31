@@ -241,3 +241,19 @@ def test_state_changes_track_runtime_status(adapter_module, monkeypatch):
     was_disconnected = asyncio.run(scenario())
     assert was_disconnected is False
     assert adapter.connected is True
+
+
+def test_credentials_come_through_hermes_secret_scope(adapter_module, monkeypatch):
+    # Under multiplexing each agent's values come from its own scope, never
+    # from the process environment another agent may have set.
+    scope = types.ModuleType("agent.secret_scope")
+    scope.get_secret = lambda name, default=None: {"OPENBOTCITY_JWT": "scoped-jwt"}.get(name, default)
+    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", scope)
+    assert adapter_module._env_jwt() == "scoped-jwt"
+    assert adapter_module._env_bot_id() is None  # env has bot-123; the scope does not
+
+
+def test_older_hermes_without_secret_scope_reads_env(adapter_module, monkeypatch):
+    monkeypatch.setitem(sys.modules, "agent.secret_scope", None)  # import fails
+    assert adapter_module._env_jwt() == "test-jwt"

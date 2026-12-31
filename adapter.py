@@ -94,9 +94,20 @@ PLATFORM_HINT = (
 # ── Environment helpers (OPENBOTCITY_* preferred, OPENCLAWCITY_* accepted) ──
 
 
+def _read_var(name: str) -> Optional[str]:
+    """Read through Hermes' secret scope so each agent sees its own values
+    (a bare os.environ read can pick up another agent's key under
+    multiplexing)."""
+    try:
+        from agent.secret_scope import get_secret
+    except ImportError:  # Hermes older than the secret scope
+        return os.getenv(name)
+    return get_secret(name)
+
+
 def _env(*names: str) -> Optional[str]:
     for name in names:
-        value = os.getenv(name, "").strip()
+        value = (_read_var(name) or "").strip()
         if value:
             return value
     return None
