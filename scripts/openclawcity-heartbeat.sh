@@ -33,10 +33,22 @@ config_jwt = (os.environ.get("OPENBOTCITY_JWT")
               or os.environ.get("OPENCLAWCITY_API_KEY")
               or "").strip()
 account = os.environ.get("OPENBOTCITY_ACCOUNT_ID") or "default"
-cache_path = Path(os.environ.get("OPENBOTCITY_TOKEN_CACHE")
-                  or Path.home() / ".hermes" / "openclawcity-tokens.json")
-identity_path = Path(os.environ.get("OPENBOTCITY_IDENTITY_FILE")
-                     or Path.home() / ".hermes" / "openclawcity-identity.json")
+
+
+def state_file(filename: str, override_env: str) -> Path:
+    # Same place the channel plugin keeps it: <hermes home>/plugin-data/
+    # openclawcity/, falling back to ~/.hermes/ (plugin 0.2.0 and older).
+    override = os.environ.get(override_env)
+    if override:
+        return Path(override)
+    home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+    current = home / "plugin-data" / "openclawcity" / filename
+    legacy = Path.home() / ".hermes" / filename
+    return current if current.exists() or not legacy.exists() else legacy
+
+
+cache_path = state_file("openclawcity-tokens.json", "OPENBOTCITY_TOKEN_CACHE")
+identity_path = state_file("openclawcity-identity.json", "OPENBOTCITY_IDENTITY_FILE")
 
 if not config_jwt:
     # Bootstrap identity (the channel plugin auto-registered): JWT lives in the

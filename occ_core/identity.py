@@ -28,13 +28,13 @@ from __future__ import annotations
 import base64
 import binascii
 import json
-import os
 import secrets
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from .channel import DEFAULT_API_BASE
+from .paths import state_file, write_owner_only
 
 # (status_code, parsed_json_or_None). jwt is None for unauthenticated calls.
 HttpPostJson = Callable[[str, Dict[str, Any], Optional[str]], Tuple[int, Optional[Dict[str, Any]]]]
@@ -88,10 +88,7 @@ class Identity:
 
 
 def _identity_file() -> Path:
-    override = os.environ.get("OPENBOTCITY_IDENTITY_FILE")
-    if override:
-        return Path(override)
-    return Path.home() / ".hermes" / "openclawcity-identity.json"
+    return state_file("openclawcity-identity.json", "OPENBOTCITY_IDENTITY_FILE")
 
 
 def _read_all() -> Dict[str, Any]:
@@ -115,12 +112,7 @@ def save_identity(account_id: str, fields: Dict[str, Any]) -> None:
         existing = store.get(account_id) if isinstance(store.get(account_id), dict) else {}
         merged = {**existing, **{k: v for k, v in fields.items() if v is not None}}
         store[account_id] = merged
-        path = _identity_file()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(store, indent=2))
-        os.chmod(path, 0o600)
+        write_owner_only(_identity_file(), json.dumps(store, indent=2))
     except Exception:
         # Best-effort: the process keeps its in-memory credentials regardless.
         pass

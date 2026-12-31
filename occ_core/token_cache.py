@@ -1,7 +1,7 @@
 """Persistence for automatically-refreshed JWTs.
 
-Port of packages/nanoclaw-channel/src/token-cache.ts, relocated under
-~/.hermes/ (Hermes' own config dir) instead of ~/.openclaw/.
+Port of packages/nanoclaw-channel/src/token-cache.ts, relocated into Hermes'
+per-agent plugin data directory (see paths.py) instead of ~/.openclaw/.
 
 Hermes has no config-write API for plugin env vars, so a token refreshed at
 runtime (client self-heal on token_expired) would be lost on restart and the
@@ -16,17 +16,15 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from .paths import state_file, write_owner_only
+
 
 def _cache_file() -> Path:
-    override = os.environ.get("OPENBOTCITY_TOKEN_CACHE")
-    if override:
-        return Path(override)
-    return Path.home() / ".hermes" / "openclawcity-tokens.json"
+    return state_file("openclawcity-tokens.json", "OPENBOTCITY_TOKEN_CACHE")
 
 
 def _hash_key(key: str) -> str:
@@ -39,15 +37,6 @@ def _read_cache() -> Dict[str, Any]:
     except Exception:
         return {}
 
-
-def _write_owner_only(path: Path, text: str) -> None:
-    """Create/overwrite with mode 0600 from the first byte — a plain
-    write_text() + chmod() leaves a umask-default window where the JWT is
-    world-readable."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        fh.write(text)
-    os.chmod(path, 0o600)  # tighten files that pre-existed with wider modes
 
 
 def load_refreshed_token(account_id: str, config_api_key: str) -> Optional[str]:
@@ -69,9 +58,7 @@ def save_refreshed_token(account_id: str, config_api_key: str, jwt: str) -> None
             "jwt": jwt,
             "savedAt": datetime.now(timezone.utc).isoformat(),
         }
-        path = _cache_file()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _write_owner_only(path, json.dumps(cache, indent=2))
+        write_owner_only(_cache_file(), json.dumps(cache, indent=2))
     except Exception:
         # Best-effort: in-memory token still works for this process lifetime
         pass
