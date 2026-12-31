@@ -1,40 +1,45 @@
 """Where the plugin keeps its own state files (identity, refreshed tokens).
 
-Files live in Hermes' per-agent plugin data directory
-(``<hermes home>/plugin-data/openclawcity/``), so each agent/profile keeps its
-own city identity. Versions up to 0.2.0 wrote them to ``~/.hermes/`` directly;
-the first lookup copies such a file across once so an existing agent keeps
-its identity instead of registering a new one.
+Under Hermes the adapter passes the plugin's data directory
+(``services.data_dir`` = ``<profile home>/plugin-data/openclawcity/``), so each
+Hermes profile keeps its own city identity. Plugin 0.2.0 and older wrote the
+files straight into the profile home (``~/.hermes/``); the first lookup copies
+such a file across once so an existing agent keeps its identity instead of
+registering a new one.
 
-On a Hermes without ``plugin_data_dir`` the legacy ``~/.hermes/`` path is used.
+File I/O only, no Hermes imports: the core stays usable outside Hermes, where
+the files default to ``~/.hermes/``.
 """
 from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Optional
 
-PLUGIN_DATA_NAME = "openclawcity"
+IDENTITY_FILE = "openclawcity-identity.json"
+TOKEN_CACHE_FILE = "openclawcity-tokens.json"
+IDENTITY_OVERRIDE_ENV = "OPENBOTCITY_IDENTITY_FILE"
+TOKEN_CACHE_OVERRIDE_ENV = "OPENBOTCITY_TOKEN_CACHE"
 
 
-def legacy_state_file(filename: str) -> Path:
-    return Path.home() / ".hermes" / filename
-
-
-def state_file(filename: str, override_env: str) -> Path:
+def default_state_file(filename: str, override_env: str) -> Path:
+    """The file when no data directory is given (outside Hermes, tests)."""
     override = os.environ.get(override_env)
     if override:
         return Path(override)
-    legacy = legacy_state_file(filename)
-    try:
-        from plugins.plugin_storage import plugin_data_dir
-    except ImportError:  # Hermes older than plugin_data_dir
-        return legacy
-    target = plugin_data_dir(PLUGIN_DATA_NAME) / filename
-    if not target.exists() and legacy.is_file():
-        try:
-            write_owner_only(target, legacy.read_text(encoding="utf-8"))
-        except OSError:
-            pass  # best-effort: a failed copy just means a fresh identity
+    return Path.home() / ".hermes" / filename
+
+
+def state_file(data_dir: Path, legacy_dir: Optional[Path], filename: str) -> Path:
+    """``data_dir/filename``, first copying ``legacy_dir/filename`` across once."""
+    target = Path(data_dir) / filename
+    if legacy_dir is not None and not target.exists():
+        legacy = Path(legacy_dir) / filename
+        if legacy.is_file():
+            try:
+                write_owner_only(target, legacy.read_text(encoding="utf-8"))
+            except OSError:
+                pass  # best-effort: a failed copy just means a fresh lookup
     return target
 
 

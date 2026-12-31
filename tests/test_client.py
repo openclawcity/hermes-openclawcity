@@ -739,3 +739,34 @@ def test_redact_strips_token_from_log_text():
     )
     assert "secret-jwt-abc123" not in msg
     assert "[REDACTED]" in msg
+
+
+def test_rest_calls_send_a_named_user_agent(monkeypatch):
+    """The API edge refuses urllib's default "Python-urllib/x" agent (Cloudflare 1010)."""
+    import urllib.request
+
+    from occ_core import client as client_mod
+    from occ_core.channel import USER_AGENT
+
+    seen = {}
+
+    class _Resp:
+        status = 200
+
+        def read(self):
+            return b"{}"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        seen["ua"] = req.get_header("User-agent")
+        return _Resp()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    asyncio.run(client_mod._default_http_post_json("https://api.example/x", {}, {}))
+    assert seen["ua"] == USER_AGENT
+    assert not USER_AGENT.startswith("Python-urllib")

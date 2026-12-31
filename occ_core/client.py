@@ -42,7 +42,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Tuple
 
-from .channel import derive_api_base
+from .channel import USER_AGENT, derive_api_base
 from .frames import ConnectionState, MessageEnvelope
 from .normalizer import normalize
 
@@ -79,7 +79,7 @@ async def _default_http_post_json(
         req = urllib.request.Request(
             url,
             data=json.dumps(body).encode("utf-8"),
-            headers={**headers, "Content-Type": "application/json"},
+            headers={**headers, "Content-Type": "application/json", "User-Agent": USER_AGENT},
             method="POST",
         )
         try:
